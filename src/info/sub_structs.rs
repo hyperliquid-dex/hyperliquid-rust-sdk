@@ -164,3 +164,65 @@ pub struct ReferrerState {
 pub struct ReferrerData {
     pub required: String,
 }
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PortfolioEntry {
+    pub account_value_history: Vec<(u64, String)>,
+    pub pnl_history: Vec<(u64, String)>,
+    pub vlm: String,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BorrowLendTokenState {
+    pub borrow_basis: String,
+    pub borrow_value: String,
+    pub supply_basis: String,
+    pub supply_value: String,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowerState {
+    pub pnl: String,
+    pub alloc: String,
+    pub vault_entry_time: u64,
+    pub lockup_until: u64,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UserRoleData {
+    pub master: Option<Address>,
+    pub agent_address: Option<Address>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultLeaderCommissionInfo {
+    pub address: Address,
+    pub fraction: String,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRelationship {
+    #[serde(rename = "type")]
+    pub relationship_type: String,
+    pub data: VaultRelationshipData,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRelationshipData {
+    pub parent_vault: Option<Address>,
+    pub children: Option<Vec<VaultChild>>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultChild {
+    pub address: Address,
+    pub name: String,
+}

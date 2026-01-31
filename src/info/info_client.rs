@@ -7,9 +7,16 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     info::{
-        ActiveAssetDataResponse, CandlesSnapshotResponse, FundingHistoryResponse,
-        L2SnapshotResponse, OpenOrdersResponse, OrderInfo, RecentTradesResponse, UserFillsResponse,
-        UserStateResponse,
+        ActiveAssetDataResponse, AlignedQuoteTokenInfoResponse, AllPerpMetasResponse,
+        BorrowLendReserveStateResponse, BorrowLendUserStateResponse, CandlesSnapshotResponse,
+        DelegationResponse, DelegatorHistoryEntry, DelegatorRewardsEntry, DelegatorSummaryResponse,
+        FrontendOpenOrdersResponse, FundingHistoryResponse, L2SnapshotResponse,
+        MaxBuilderFeeResponse, OpenOrdersResponse, OrderInfo, PerpDeployAuctionStatusResponse,
+        PerpDex, PerpDexLimitsResponse, PerpDexStatusResponse, PortfolioResponse, PredictedFunding,
+        RecentTradesResponse, SpotDeployStateResponse, SpotPairDeployAuctionStatusResponse,
+        SubAccountResponse, TokenDetailsResponse, UserFillsResponse, UserNonFundingLedgerUpdate,
+        UserRateLimitResponse, UserRoleResponse, UserStateResponse, UserVaultEquityResponse,
+        VaultDetailsResponse,
     },
     meta::{AssetContext, Meta, SpotMeta, SpotMetaAndAssetCtxs},
     prelude::*,
@@ -93,6 +100,104 @@ pub enum InfoRequest {
     ActiveAssetData {
         user: Address,
         coin: String,
+    },
+    FrontendOpenOrders {
+        user: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    UserFillsByTime {
+        user: Address,
+        start_time: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        end_time: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        aggregate_by_time: Option<bool>,
+    },
+    UserTwapSliceFills {
+        user: Address,
+    },
+    Portfolio {
+        user: Address,
+    },
+    UserRole {
+        user: Address,
+    },
+    UserRateLimit {
+        user: Address,
+    },
+    SubAccounts {
+        user: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    VaultDetails {
+        vault_address: Address,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        user: Option<Address>,
+    },
+    UserVaultEquities {
+        user: Address,
+    },
+    MaxBuilderFee {
+        user: Address,
+        builder: Address,
+    },
+    Delegations {
+        user: Address,
+    },
+    DelegatorSummary {
+        user: Address,
+    },
+    DelegatorHistory {
+        user: Address,
+    },
+    DelegatorRewards {
+        user: Address,
+    },
+    BorrowLendUserState {
+        user: Address,
+    },
+    BorrowLendReserveState {
+        token: u32,
+    },
+    AllBorrowLendReserveStates,
+    UserDexAbstraction {
+        user: Address,
+    },
+    AlignedQuoteTokenInfo {
+        token: u32,
+    },
+    PerpDexs,
+    #[serde(rename_all = "camelCase")]
+    UserNonFundingLedgerUpdates {
+        user: Address,
+        start_time: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        end_time: Option<u64>,
+    },
+    PredictedFundings,
+    #[serde(rename_all = "camelCase")]
+    PerpsAtOpenInterestCap {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        dex: Option<String>,
+    },
+    PerpDeployAuctionStatus,
+    #[serde(rename_all = "camelCase")]
+    PerpDexLimits {
+        dex: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    PerpDexStatus {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        dex: Option<String>,
+    },
+    AllPerpMetas,
+    SpotDeployState {
+        user: Address,
+    },
+    SpotPairDeployAuctionStatus,
+    #[serde(rename_all = "camelCase")]
+    TokenDetails {
+        token_id: String,
     },
 }
 
@@ -318,6 +423,206 @@ impl InfoClient {
         coin: String,
     ) -> Result<ActiveAssetDataResponse> {
         let input = InfoRequest::ActiveAssetData { user, coin };
+        self.send_info_request(input).await
+    }
+
+    pub async fn frontend_open_orders(
+        &self,
+        address: Address,
+    ) -> Result<Vec<FrontendOpenOrdersResponse>> {
+        let input = InfoRequest::FrontendOpenOrders { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_fills_by_time(
+        &self,
+        user: Address,
+        start_time: u64,
+        end_time: Option<u64>,
+        aggregate_by_time: Option<bool>,
+    ) -> Result<Vec<UserFillsResponse>> {
+        let input = InfoRequest::UserFillsByTime {
+            user,
+            start_time,
+            end_time,
+            aggregate_by_time,
+        };
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_twap_slice_fills(&self, address: Address) -> Result<Vec<UserFillsResponse>> {
+        let input = InfoRequest::UserTwapSliceFills { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn portfolio(&self, address: Address) -> Result<PortfolioResponse> {
+        let input = InfoRequest::Portfolio { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_role(&self, address: Address) -> Result<UserRoleResponse> {
+        let input = InfoRequest::UserRole { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_rate_limit(&self, address: Address) -> Result<UserRateLimitResponse> {
+        let input = InfoRequest::UserRateLimit { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn sub_accounts(&self, address: Address) -> Result<Vec<SubAccountResponse>> {
+        let input = InfoRequest::SubAccounts { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn vault_details(
+        &self,
+        vault_address: Address,
+        user: Option<Address>,
+    ) -> Result<VaultDetailsResponse> {
+        let input = InfoRequest::VaultDetails {
+            vault_address,
+            user,
+        };
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_vault_equities(
+        &self,
+        address: Address,
+    ) -> Result<Vec<UserVaultEquityResponse>> {
+        let input = InfoRequest::UserVaultEquities { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn max_builder_fee(
+        &self,
+        user: Address,
+        builder: Address,
+    ) -> Result<MaxBuilderFeeResponse> {
+        let input = InfoRequest::MaxBuilderFee { user, builder };
+        self.send_info_request(input).await
+    }
+
+    pub async fn delegations(&self, address: Address) -> Result<Vec<DelegationResponse>> {
+        let input = InfoRequest::Delegations { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn delegator_summary(&self, address: Address) -> Result<DelegatorSummaryResponse> {
+        let input = InfoRequest::DelegatorSummary { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn delegator_history(&self, address: Address) -> Result<Vec<DelegatorHistoryEntry>> {
+        let input = InfoRequest::DelegatorHistory { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn delegator_rewards(&self, address: Address) -> Result<Vec<DelegatorRewardsEntry>> {
+        let input = InfoRequest::DelegatorRewards { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn borrow_lend_user_state(
+        &self,
+        address: Address,
+    ) -> Result<BorrowLendUserStateResponse> {
+        let input = InfoRequest::BorrowLendUserState { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn borrow_lend_reserve_state(
+        &self,
+        token: u32,
+    ) -> Result<BorrowLendReserveStateResponse> {
+        let input = InfoRequest::BorrowLendReserveState { token };
+        self.send_info_request(input).await
+    }
+
+    pub async fn all_borrow_lend_reserve_states(
+        &self,
+    ) -> Result<Vec<BorrowLendReserveStateResponse>> {
+        let input = InfoRequest::AllBorrowLendReserveStates;
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_dex_abstraction(&self, address: Address) -> Result<bool> {
+        let input = InfoRequest::UserDexAbstraction { user: address };
+        self.send_info_request(input).await
+    }
+
+    pub async fn aligned_quote_token_info(
+        &self,
+        token: u32,
+    ) -> Result<AlignedQuoteTokenInfoResponse> {
+        let input = InfoRequest::AlignedQuoteTokenInfo { token };
+        self.send_info_request(input).await
+    }
+
+    pub async fn perp_dexs(&self) -> Result<Vec<PerpDex>> {
+        let input = InfoRequest::PerpDexs;
+        self.send_info_request(input).await
+    }
+
+    pub async fn user_non_funding_ledger_updates(
+        &self,
+        user: Address,
+        start_time: u64,
+        end_time: Option<u64>,
+    ) -> Result<Vec<UserNonFundingLedgerUpdate>> {
+        let input = InfoRequest::UserNonFundingLedgerUpdates {
+            user,
+            start_time,
+            end_time,
+        };
+        self.send_info_request(input).await
+    }
+
+    pub async fn predicted_fundings(&self) -> Result<Vec<PredictedFunding>> {
+        let input = InfoRequest::PredictedFundings;
+        self.send_info_request(input).await
+    }
+
+    pub async fn perps_at_open_interest_cap(&self, dex: Option<String>) -> Result<Vec<String>> {
+        let input = InfoRequest::PerpsAtOpenInterestCap { dex };
+        self.send_info_request(input).await
+    }
+
+    pub async fn perp_deploy_auction_status(&self) -> Result<PerpDeployAuctionStatusResponse> {
+        let input = InfoRequest::PerpDeployAuctionStatus;
+        self.send_info_request(input).await
+    }
+
+    pub async fn perp_dex_limits(&self, dex: String) -> Result<PerpDexLimitsResponse> {
+        let input = InfoRequest::PerpDexLimits { dex };
+        self.send_info_request(input).await
+    }
+
+    pub async fn perp_dex_status(&self, dex: Option<String>) -> Result<PerpDexStatusResponse> {
+        let input = InfoRequest::PerpDexStatus { dex };
+        self.send_info_request(input).await
+    }
+
+    pub async fn all_perp_metas(&self) -> Result<Vec<AllPerpMetasResponse>> {
+        let input = InfoRequest::AllPerpMetas;
+        self.send_info_request(input).await
+    }
+
+    pub async fn spot_deploy_state(&self, user: Address) -> Result<SpotDeployStateResponse> {
+        let input = InfoRequest::SpotDeployState { user };
+        self.send_info_request(input).await
+    }
+
+    pub async fn spot_pair_deploy_auction_status(
+        &self,
+    ) -> Result<SpotPairDeployAuctionStatusResponse> {
+        let input = InfoRequest::SpotPairDeployAuctionStatus;
+        self.send_info_request(input).await
+    }
+
+    pub async fn token_details(&self, token_id: String) -> Result<TokenDetailsResponse> {
+        let input = InfoRequest::TokenDetails { token_id };
         self.send_info_request(input).await
     }
 }
