@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "Hyperliquid Info - batchClearinghouseStates",
+    "description": "Test the /info batchClearinghouseStates endpoint (and single clearinghouseState for comparison).\n\n- **batchClearinghouseStates**: one POST, returns array of clearinghouse states.\n- **clearinghouseState**: one POST per user.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "batchClearinghouseStates",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"batchClearinghouseStates\",\n  \"users\": [\n    \"0x31ca8395cf837de08b24da3f660e77761dfb974b\",\n    \"0x2ba553d9f990a3b66b03b2dc0d030dfc1c061036\"\n  ]\n}"
+        },
+        "url": {
+          "raw": "https://api.hyperliquid.xyz/info",
+          "protocol": "https",
+          "host": ["api", "hyperliquid", "xyz"],
+          "path": ["info"]
+        },
+        "description": "Single request; returns array of clearinghouse state objects (one per user, same shape as clearinghouseState)."
+      }
+    },
+    {
+      "name": "clearinghouseState (single user)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"clearinghouseState\",\n  \"user\": \"0xc64cc00b46101bd40aa1c3121195e85c0b0918d8\"\n}"
+        },
+        "url": {
+          "raw": "https://api.hyperliquid.xyz/info",
+          "protocol": "https",
+          "host": ["api", "hyperliquid", "xyz"],
+          "path": ["info"]
+        },
+        "description": "Single-user clearinghouse state. Compare with batch: batch uses \"users\" array and returns an array."
+      }
+    },
+    {
+      "name": "batchClearinghouseStates (testnet)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"batchClearinghouseStates\",\n  \"users\": [\n    \"0xc64cc00b46101bd40aa1c3121195e85c0b0918d8\"\n  ]\n}"
+        },
+        "url": {
+          "raw": "https://api.hyperliquid-testnet.xyz/info",
+          "protocol": "https",
+          "host": ["api", "hyperliquid-testnet", "xyz"],
+          "path": ["info"]
+        },
+        "description": "Same request against testnet."
+      }
+    }
+  ]
+}

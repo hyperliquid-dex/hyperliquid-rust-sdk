@@ -36,6 +36,9 @@ pub enum InfoRequest {
     UserState {
         user: Address,
     },
+    /// Server batch endpoint: one POST to /info with type "batchClearinghouseStates".
+    /// Returns an array of clearinghouse states (same shape as clearinghouseState per user).
+    /// Not a client-side wrapper—the Hyperliquid API supports this natively.
     #[serde(rename = "batchClearinghouseStates")]
     UserStates {
         users: Vec<Address>,
@@ -192,6 +195,9 @@ impl InfoClient {
         self.send_info_request(input).await
     }
 
+    /// Fetches clearinghouse state for multiple users in one request.
+    /// Uses the server's batch endpoint (one POST with type "batchClearinghouseStates"),
+    /// not multiple concurrent clearinghouseState calls.
     pub async fn user_states(&self, addresses: Vec<Address>) -> Result<Vec<UserStateResponse>> {
         let input = InfoRequest::UserStates { users: addresses };
         self.send_info_request(input).await
@@ -319,5 +325,66 @@ impl InfoClient {
     ) -> Result<ActiveAssetDataResponse> {
         let input = InfoRequest::ActiveAssetData { user, coin };
         self.send_info_request(input).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloy::primitives::Address;
+
+    fn addr(s: &str) -> Address {
+        s.parse().unwrap()
+    }
+
+    /// Confirms user_states sends one request with type "batchClearinghouseStates", not N clearinghouseState calls.
+    #[test]
+    fn batch_clearinghouse_states_serializes_as_single_batch_request() {
+        let users = vec![
+            addr("0x31ca8395cf837de08b24da3f660e77761dfb974b"),
+            addr("0x2ba553d9f990a3b66b03b2dc0d030dfc1c061036"),
+        ];
+        let req = InfoRequest::UserStates {
+            users: users.clone(),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            parsed.get("type").and_then(|v| v.as_str()),
+            Some("batchClearinghouseStates"),
+            "user_states must send type batchClearinghouseStates (one server batch endpoint)"
+        );
+        let users_arr = parsed
+            .get("users")
+            .and_then(|v| v.as_array())
+            .expect("request must have 'users' array");
+        assert_eq!(users_arr.len(), 2);
+        assert!(parsed.get("user").is_none(), "batch request has 'users', not 'user'");
+    }
+
+    /// Single-user clearinghouseState uses a different type (one user, one request).
+    #[test]
+    fn single_clearinghouse_state_uses_different_request_type() {
+        let user = addr("0xc64cc00b46101bd40aa1c3121195e85c0b0918d8");
+        let req = InfoRequest::UserState { user };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            parsed.get("type").and_then(|v| v.as_str()),
+            Some("clearinghouseState")
+        );
+        assert!(parsed.get("user").is_some());
+        assert!(parsed.get("users").is_none());
+    }
+
+    /// Round-trip: batch request JSON is what the server expects (type + users array).
+    #[test]
+    fn batch_request_body_matches_api_docs() {
+        let users = vec![addr("0x31ca8395cf837de08b24da3f660e77761dfb974b")];
+        let req = InfoRequest::UserStates { users };
+        let json = serde_json::to_value(&req).unwrap();
+        assert_eq!(json["type"], "batchClearinghouseStates");
+        assert!(json["users"].is_array());
+        assert_eq!(json["users"].as_array().unwrap().len(), 1);
     }
 }
