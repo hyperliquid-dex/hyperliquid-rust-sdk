@@ -8,10 +8,10 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     info::{
         ActiveAssetDataResponse, CandlesSnapshotResponse, FundingHistoryResponse,
-        L2SnapshotResponse, OpenOrdersResponse, OrderInfo, RecentTradesResponse, UserFillsResponse,
-        UserStateResponse,
+        L2SnapshotResponse, OpenOrdersResponse, OrderInfo, OutcomeMetaResponse,
+        RecentTradesResponse, UserFillsResponse, UserStateResponse,
     },
-    meta::{AssetContext, Meta, SpotMeta, SpotMetaAndAssetCtxs},
+    meta::{AssetContext, Meta, PerpDex, SpotMeta, SpotMetaAndAssetCtxs},
     prelude::*,
     req::HttpClient,
     ws::{Subscription, WsManager},
@@ -36,10 +36,6 @@ pub enum InfoRequest {
     UserState {
         user: Address,
     },
-    #[serde(rename = "batchClearinghouseStates")]
-    UserStates {
-        users: Vec<Address>,
-    },
     #[serde(rename = "spotClearinghouseState")]
     UserTokenBalances {
         user: Address,
@@ -58,6 +54,8 @@ pub enum InfoRequest {
     MetaAndAssetCtxs,
     SpotMeta,
     SpotMetaAndAssetCtxs,
+    OutcomeMeta,
+    PerpDexs,
     AllMids,
     UserFills {
         user: Address,
@@ -182,6 +180,17 @@ impl InfoClient {
         serde_json::from_str(&return_data).map_err(|e| Error::JsonParse(e.to_string()))
     }
 
+    async fn send_info_value<T: for<'a> Deserialize<'a>>(
+        &self,
+        info_request: serde_json::Value,
+    ) -> Result<T> {
+        let data =
+            serde_json::to_string(&info_request).map_err(|e| Error::JsonParse(e.to_string()))?;
+
+        let return_data = self.http_client.post("/info", data).await?;
+        serde_json::from_str(&return_data).map_err(|e| Error::JsonParse(e.to_string()))
+    }
+
     pub async fn open_orders(&self, address: Address) -> Result<Vec<OpenOrdersResponse>> {
         let input = InfoRequest::OpenOrders { user: address };
         self.send_info_request(input).await
@@ -192,9 +201,17 @@ impl InfoClient {
         self.send_info_request(input).await
     }
 
+    /// Fetches clearinghouse state for multiple users.
+    ///
+    /// Hyperliquid's public `/info` API does not currently expose a server-side
+    /// batch clearinghouse endpoint, so this helper calls `clearinghouseState`
+    /// once per address and returns responses in request order.
     pub async fn user_states(&self, addresses: Vec<Address>) -> Result<Vec<UserStateResponse>> {
-        let input = InfoRequest::UserStates { users: addresses };
-        self.send_info_request(input).await
+        let mut states = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            states.push(self.user_state(address).await?);
+        }
+        Ok(states)
     }
 
     pub async fn user_token_balances(&self, address: Address) -> Result<UserTokenBalanceResponse> {
@@ -212,6 +229,19 @@ impl InfoClient {
         self.send_info_request(input).await
     }
 
+    pub async fn meta_for_dex(&self, dex: String) -> Result<Meta> {
+        self.send_info_value(serde_json::json!({
+            "type": "meta",
+            "dex": dex,
+        }))
+        .await
+    }
+
+    pub async fn perp_dexs(&self) -> Result<Vec<Option<PerpDex>>> {
+        let input = InfoRequest::PerpDexs;
+        self.send_info_request(input).await
+    }
+
     pub async fn meta_and_asset_contexts(&self) -> Result<(Meta, Vec<AssetContext>)> {
         let input = InfoRequest::MetaAndAssetCtxs;
         self.send_info_request(input).await
@@ -224,6 +254,11 @@ impl InfoClient {
 
     pub async fn spot_meta_and_asset_contexts(&self) -> Result<Vec<SpotMetaAndAssetCtxs>> {
         let input = InfoRequest::SpotMetaAndAssetCtxs;
+        self.send_info_request(input).await
+    }
+
+    pub async fn outcome_meta(&self) -> Result<OutcomeMetaResponse> {
+        let input = InfoRequest::OutcomeMeta;
         self.send_info_request(input).await
     }
 
@@ -319,5 +354,60 @@ impl InfoClient {
     ) -> Result<ActiveAssetDataResponse> {
         let input = InfoRequest::ActiveAssetData { user, coin };
         self.send_info_request(input).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serializes_perp_dexs_request() {
+        let json = serde_json::to_value(InfoRequest::PerpDexs).unwrap();
+        assert_eq!(json, serde_json::json!({ "type": "perpDexs" }));
+    }
+
+    #[test]
+    fn serializes_outcome_meta_request() {
+        let json = serde_json::to_value(InfoRequest::OutcomeMeta).unwrap();
+        assert_eq!(json, serde_json::json!({ "type": "outcomeMeta" }));
+    }
+
+    #[test]
+    fn deserializes_outcome_meta_response() {
+        let payload = serde_json::json!({
+            "outcomes": [{
+                "outcome": 2,
+                "name": "Recurring",
+                "description": "class:priceBinary|underlying:BTC",
+                "sideSpecs": [
+                    { "name": "Yes", "token": 20 },
+                    { "name": "No" }
+                ]
+            }],
+            "questions": [{
+                "question": 7,
+                "name": "BTC daily",
+                "description": "question",
+                "fallbackOutcome": 2,
+                "namedOutcomes": [2],
+                "settledNamedOutcomes": []
+            }]
+        });
+        let meta: OutcomeMetaResponse = serde_json::from_value(payload).unwrap();
+        assert_eq!(meta.outcomes[0].outcome, 2);
+        assert_eq!(meta.outcomes[0].side_specs[0].token, Some(20));
+        assert_eq!(meta.outcomes[0].side_specs[1].token, None);
+        assert_eq!(meta.questions[0].fallback_outcome, 2);
+    }
+
+    #[test]
+    fn clearinghouse_state_serializes_single_user_request() {
+        for user in [Address::ZERO, Address::from([1u8; 20])] {
+            let json = serde_json::to_value(InfoRequest::UserState { user }).unwrap();
+            assert_eq!(json["type"], "clearinghouseState");
+            assert_eq!(json["user"], serde_json::to_value(user).unwrap());
+            assert!(json.get("users").is_none());
+        }
     }
 }
