@@ -1,4 +1,4 @@
-pub(crate) mod l1 {
+pub mod l1 {
     use alloy::{
         dyn_abi::Eip712Domain,
         primitives::{Address, B256},
@@ -13,6 +13,16 @@ pub(crate) mod l1 {
         struct Agent {
             string source;
             bytes32 connectionId;
+        }
+    }
+
+    impl Agent {
+        pub fn new(is_mainnet: bool, connection_id: B256) -> Agent {
+            let source = if is_mainnet { "a" } else { "b" }.to_string();
+            Agent {
+                source,
+                connectionId: connection_id,
+            }
         }
     }
 
