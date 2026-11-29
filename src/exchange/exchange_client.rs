@@ -39,6 +39,14 @@ pub struct ExchangeClient {
     pub coin_to_asset: HashMap<String, u32>,
 }
 
+async fn market_info_client(url: &str) -> Result<InfoClient> {
+    let network = [BaseUrl::Mainnet, BaseUrl::Testnet, BaseUrl::Localhost]
+        .into_iter()
+        .find(|network| network.get_url() == url)
+        .ok_or_else(|| Error::GenericRequest("Invalid base URL".to_string()))?;
+    InfoClient::new(None, Some(network)).await
+}
+
 fn serialize_sig<S>(sig: &Signature, s: S) -> std::result::Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -366,12 +374,7 @@ impl ExchangeClient {
         let slippage = params.slippage.unwrap_or(0.05); // Default 5% slippage
         let wallet = params.wallet.unwrap_or(&self.wallet);
 
-        let base_url = match self.http_client.base_url.as_str() {
-            "https://api.hyperliquid.xyz" => BaseUrl::Mainnet,
-            "https://api.hyperliquid-testnet.xyz" => BaseUrl::Testnet,
-            _ => return Err(Error::GenericRequest("Invalid base URL".to_string())),
-        };
-        let info_client = InfoClient::new(None, Some(base_url)).await?;
+        let info_client = market_info_client(&self.http_client.base_url).await?;
         let user_state = info_client.user_state(wallet.address()).await?;
 
         let position = user_state
@@ -414,12 +417,7 @@ impl ExchangeClient {
         slippage: f64,
         px: Option<f64>,
     ) -> Result<(f64, u32)> {
-        let base_url = match self.http_client.base_url.as_str() {
-            "https://api.hyperliquid.xyz" => BaseUrl::Mainnet,
-            "https://api.hyperliquid-testnet.xyz" => BaseUrl::Testnet,
-            _ => return Err(Error::GenericRequest("Invalid base URL".to_string())),
-        };
-        let info_client = InfoClient::new(None, Some(base_url)).await?;
+        let info_client = market_info_client(&self.http_client.base_url).await?;
         let meta = info_client.meta().await?;
 
         let asset_meta = meta
@@ -899,6 +897,20 @@ mod tests {
         priv_key
             .parse::<PrivateKeySigner>()
             .map_err(|e| Error::Wallet(e.to_string()))
+    }
+
+    #[tokio::test]
+    async fn market_info_uses_only_the_selected_network() -> Result<()> {
+        for url in [
+            crate::MAINNET_API_URL,
+            crate::TESTNET_API_URL,
+            crate::LOCAL_API_URL,
+        ] {
+            assert_eq!(market_info_client(url).await?.http_client.base_url, url);
+        }
+        assert!(matches!(market_info_client("http://localhost:3002").await,
+            Err(Error::GenericRequest(message)) if message == "Invalid base URL"));
+        Ok(())
     }
 
     #[test]
