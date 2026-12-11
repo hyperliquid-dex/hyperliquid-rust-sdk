@@ -422,19 +422,8 @@ impl ExchangeClient {
         let info_client = InfoClient::new(None, Some(base_url)).await?;
         let meta = info_client.meta().await?;
 
-        let asset_meta = meta
-            .universe
-            .iter()
-            .find(|a| a.name == asset)
-            .ok_or(Error::AssetNotFound)?;
-
-        let sz_decimals = asset_meta.sz_decimals;
-        let max_decimals: u32 = if self.coin_to_asset[asset] < 10000 {
-            6
-        } else {
-            8
-        };
-        let price_decimals = max_decimals.saturating_sub(sz_decimals);
+        let (sz_decimals, price_decimals) =
+            resolve_slippage_decimals(&self.coin_to_asset, &meta, asset)?;
 
         let px = if let Some(px) = px {
             px
@@ -869,6 +858,24 @@ impl ExchangeClient {
     }
 }
 
+fn resolve_slippage_decimals(
+    coin_to_asset: &HashMap<String, u32>,
+    meta: &Meta,
+    asset: &str,
+) -> Result<(u32, u32)> {
+    let asset_meta = meta
+        .universe
+        .iter()
+        .find(|a| a.name == asset)
+        .ok_or(Error::AssetNotFound)?;
+
+    let &asset_index = coin_to_asset.get(asset).ok_or(Error::AssetNotFound)?;
+    let sz_decimals = asset_meta.sz_decimals;
+    let max_decimals: u32 = if asset_index < 10000 { 6 } else { 8 };
+    let price_decimals = max_decimals.saturating_sub(sz_decimals);
+    Ok((sz_decimals, price_decimals))
+}
+
 fn round_to_decimals(value: f64, decimals: u32) -> f64 {
     let factor = 10f64.powi(decimals as i32);
     (value * factor).round() / factor
@@ -891,6 +898,7 @@ mod tests {
     use super::*;
     use crate::{
         exchange::order::{Limit, OrderRequest, Trigger},
+        meta::AssetMeta,
         Order,
     };
 
@@ -1163,5 +1171,37 @@ mod tests {
         assert_ne!(mainnet_signature, vault_signature);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_resolve_slippage_decimals_missing_from_coin_map_returns_err() {
+        let mut coin_to_asset = HashMap::new();
+        coin_to_asset.insert("ETH".to_string(), 1);
+
+        let fresh_meta = Meta {
+            universe: vec![
+                AssetMeta {
+                    name: "ETH".to_string(),
+                    sz_decimals: 4,
+                    max_leverage: 50,
+                    only_isolated: None,
+                },
+                AssetMeta {
+                    name: "NEWPERP".to_string(),
+                    sz_decimals: 2,
+                    max_leverage: 20,
+                    only_isolated: None,
+                },
+            ],
+        };
+
+        assert_eq!(
+            resolve_slippage_decimals(&coin_to_asset, &fresh_meta, "ETH").unwrap(),
+            (4, 2)
+        );
+        assert!(matches!(
+            resolve_slippage_decimals(&coin_to_asset, &fresh_meta, "NEWPERP"),
+            Err(Error::AssetNotFound)
+        ));
     }
 }
