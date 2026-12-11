@@ -1,6 +1,6 @@
 use alloy::{primitives::Address, signers::local::PrivateKeySigner};
-use log::{error, info};
-use tokio::sync::mpsc::unbounded_channel;
+use log::{error, info, warn};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use crate::{
     bps_diff, truncate_float, BaseUrl, ClientCancelRequest, ClientLimit, ClientOrder,
@@ -46,7 +46,9 @@ impl MarketMaker {
     pub async fn new(input: MarketMakerInput) -> MarketMaker {
         let user_address = input.wallet.address();
 
-        let info_client = InfoClient::new(None, Some(BaseUrl::Testnet)).await.unwrap();
+        let info_client = InfoClient::with_reconnect(None, Some(BaseUrl::Testnet))
+            .await
+            .unwrap();
         let exchange_client =
             ExchangeClient::new(None, input.wallet, Some(BaseUrl::Testnet), None, None)
                 .await
@@ -97,8 +99,11 @@ impl MarketMaker {
             .await
             .unwrap();
 
-        loop {
-            let message = receiver.recv().await.unwrap();
+        self.consume_messages(&mut receiver).await;
+    }
+
+    async fn consume_messages(&mut self, receiver: &mut UnboundedReceiver<Message>) {
+        while let Some(message) = receiver.recv().await {
             match message {
                 Message::AllMids(all_mids) => {
                     let all_mids = all_mids.data.mids;
@@ -139,11 +144,18 @@ impl MarketMaker {
                     // Check to see if we need to cancel or place any new orders
                     self.potentially_update().await;
                 }
-                _ => {
-                    panic!("Unsupported message type");
+                Message::NoData => {
+                    warn!("WebSocket disconnected, waiting for reconnection");
+                }
+                Message::HyperliquidError(err) => {
+                    warn!("WebSocket error received: {err}");
+                }
+                other => {
+                    warn!("Ignoring unexpected WebSocket message: {other:?}");
                 }
             }
         }
+        warn!("MarketMaker message channel closed");
     }
 
     async fn attempt_cancel(&self, asset: String, oid: u64) -> bool {
@@ -326,5 +338,78 @@ impl MarketMaker {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use reqwest::Client;
+
+    use super::*;
+    use crate::{meta::Meta, req::HttpClient};
+
+    #[tokio::test]
+    async fn test_consume_messages_handles_disconnect_and_channel_close() {
+        let wallet: PrivateKeySigner =
+            "e908f86dbb4d55ac876378565aafeabc187f6690f046459397b17d9b9a19688e"
+                .parse()
+                .unwrap();
+        let user_address = wallet.address();
+        let info_client = InfoClient::with_reconnect(None, Some(BaseUrl::Localhost))
+            .await
+            .unwrap();
+        let exchange_client = ExchangeClient {
+            http_client: HttpClient {
+                client: Client::default(),
+                base_url: BaseUrl::Localhost.get_url(),
+            },
+            wallet,
+            meta: Meta {
+                universe: Vec::new(),
+            },
+            vault_address: None,
+            coin_to_asset: HashMap::new(),
+        };
+
+        let mut mm = MarketMaker {
+            asset: "ETH".to_string(),
+            target_liquidity: 0.25,
+            half_spread: 1,
+            max_bps_diff: 2,
+            max_absolute_position_size: 0.5,
+            decimals: 1,
+            lower_resting: MarketMakerRestingOrder {
+                oid: 0,
+                position: 0.0,
+                price: -1.0,
+            },
+            upper_resting: MarketMakerRestingOrder {
+                oid: 0,
+                position: 0.0,
+                price: -1.0,
+            },
+            cur_position: 0.0,
+            latest_mid_price: -1.0,
+            info_client,
+            exchange_client,
+            user_address,
+        };
+
+        let (sender, mut receiver) = unbounded_channel();
+        sender
+            .send(Message::HyperliquidError(
+                "Reader error: Connection reset without closing handshake".to_string(),
+            ))
+            .unwrap();
+        sender.send(Message::NoData).unwrap();
+        sender.send(Message::SubscriptionResponse).unwrap();
+        sender.send(Message::Pong).unwrap();
+        drop(sender);
+
+        mm.consume_messages(&mut receiver).await;
+        assert_eq!(mm.cur_position, 0.0);
+        assert_eq!(mm.latest_mid_price, -1.0);
     }
 }
