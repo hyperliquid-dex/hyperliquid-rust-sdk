@@ -145,17 +145,22 @@ impl ExchangeClient {
         signature: Signature,
         nonce: u64,
     ) -> Result<ExchangeResponseStatus> {
-        // let signature = ExchangeSignature {
-        //     r: signature.r(),
-        //     s: signature.s(),
-        //     v: 27 + signature.v() as u64,
-        // };
+        self.post_with_vault_address(action, signature, nonce, self.vault_address)
+            .await
+    }
 
+    async fn post_with_vault_address(
+        &self,
+        action: serde_json::Value,
+        signature: Signature,
+        nonce: u64,
+        vault_address: Option<Address>,
+    ) -> Result<ExchangeResponseStatus> {
         let exchange_payload = ExchangePayload {
             action,
             signature,
             nonce,
-            vault_address: self.vault_address,
+            vault_address,
         };
         let res = serde_json::to_string(&exchange_payload)
             .map_err(|e| Error::JsonParse(e.to_string()))?;
@@ -289,9 +294,8 @@ impl ExchangeClient {
         vault_address: Option<Address>,
         wallet: Option<&PrivateKeySigner>,
     ) -> Result<ExchangeResponseStatus> {
-        let vault_address = self
-            .vault_address
-            .or(vault_address)
+        let vault_address = vault_address
+            .or(self.vault_address)
             .ok_or(Error::VaultAddressNotFound)?;
         let wallet = wallet.unwrap_or(&self.wallet);
 
@@ -302,12 +306,13 @@ impl ExchangeClient {
             is_deposit,
             usd,
         });
-        let connection_id = action.hash(timestamp, self.vault_address)?;
+        let connection_id = action.hash(timestamp, None)?;
         let action = serde_json::to_value(&action).map_err(|e| Error::JsonParse(e.to_string()))?;
         let is_mainnet = self.http_client.is_mainnet();
         let signature = sign_l1_action(wallet, connection_id, is_mainnet)?;
 
-        self.post(action, signature, timestamp).await
+        self.post_with_vault_address(action, signature, timestamp, None)
+            .await
     }
 
     pub async fn market_open(
@@ -1161,6 +1166,48 @@ mod tests {
         let vault_signature = sign_typed_data(&vault_send, &wallet)?;
         // Verify vault signature is different from non-vault signature
         assert_ne!(mainnet_signature, vault_signature);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_vault_transfer_action_hashing() -> Result<()> {
+        let wallet = get_wallet()?;
+        let action = Actions::VaultTransfer(VaultTransfer {
+            vault_address: address!("0x1962905b0a2d0ce7907ae1a0d17f3e4a1f63dfb7"),
+            is_deposit: true,
+            usd: 5_000_000,
+        });
+
+        let json_val =
+            serde_json::to_value(&action).map_err(|e| Error::JsonParse(e.to_string()))?;
+        assert_eq!(
+            json_val,
+            serde_json::json!({
+                "type": "vaultTransfer",
+                "vaultAddress": "0x1962905b0a2d0ce7907ae1a0d17f3e4a1f63dfb7",
+                "isDeposit": true,
+                "usd": 5_000_000
+            })
+        );
+
+        let connection_id = action.hash(1583838, None)?;
+        assert_eq!(
+            connection_id.to_string(),
+            "0xc318d5ee6fb1ccd71499aed5b3a62231257b2a35e9526f281b32020cc12d27d7"
+        );
+
+        let mainnet_sig = sign_l1_action(&wallet, connection_id, true)?;
+        assert_eq!(
+            mainnet_sig.to_string(),
+            "0x53d0b3d9822ff20b96062a30af3ac5c3f261ed35cd1d812bfd6f878304f737fc2855c376e8cef34a08585f1128b155e7b2236a37f5910c4a458851bcc7bcc42e1c"
+        );
+
+        let testnet_sig = sign_l1_action(&wallet, connection_id, false)?;
+        assert_eq!(
+            testnet_sig.to_string(),
+            "0x61bbd2d3cd1253dfd50c39be763156a7b7bc3cb8d6d52cb61b584a6f2f66dad64995c43bca2adb5835ee30b79123a50bd201c7785be8cdc0e20b4977833e42c11b"
+        );
 
         Ok(())
     }

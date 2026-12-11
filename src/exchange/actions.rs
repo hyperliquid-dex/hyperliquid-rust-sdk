@@ -27,6 +27,13 @@ where
     s.serialize_str(&format!("0x{val:x}"))
 }
 
+fn serialize_address_lower_hex<S>(val: &Address, s: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    s.serialize_str(&format!("{val:#x}"))
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct UsdSend {
@@ -236,6 +243,7 @@ impl Eip712 for SendAsset {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultTransfer {
+    #[serde(serialize_with = "serialize_address_lower_hex")]
     pub vault_address: Address,
     pub is_deposit: bool,
     pub usd: u64,
