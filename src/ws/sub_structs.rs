@@ -332,6 +332,10 @@ pub struct SpotAssetCtx {
     #[serde(flatten)]
     pub shared: SharedAssetCtx,
     pub circulating_supply: String,
+    #[serde(default)]
+    pub total_supply: Option<String>,
+    #[serde(default)]
+    pub day_base_vlm: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
