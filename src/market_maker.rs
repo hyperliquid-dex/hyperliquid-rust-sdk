@@ -48,7 +48,7 @@ impl MarketMaker {
 
         let info_client = InfoClient::new(None, Some(BaseUrl::Testnet)).await.unwrap();
         let exchange_client =
-            ExchangeClient::new(None, input.wallet, Some(BaseUrl::Testnet), None, None)
+            ExchangeClient::new(None, input.wallet, Some(BaseUrl::Testnet), None, None, None)
                 .await
                 .unwrap();
 
@@ -93,7 +93,7 @@ impl MarketMaker {
 
         // Subscribe to AllMids so we can market make around the mid price
         self.info_client
-            .subscribe(Subscription::AllMids, sender)
+            .subscribe(Subscription::AllMids { dex: None }, sender)
             .await
             .unwrap();
 
