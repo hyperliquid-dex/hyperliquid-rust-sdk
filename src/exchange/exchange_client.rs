@@ -876,6 +876,9 @@ fn round_to_decimals(value: f64, decimals: u32) -> f64 {
 
 fn round_to_significant_and_decimal(value: f64, sig_figs: u32, max_decimals: u32) -> f64 {
     let abs_value = value.abs();
+    if abs_value > 100_000.0 {
+        return round_to_decimals(value, max_decimals);
+    }
     let magnitude = abs_value.log10().floor() as i32;
     let scale = 10f64.powi(sig_figs as i32 - magnitude - 1);
     let rounded = (abs_value * scale).round() / scale;
@@ -1163,5 +1166,12 @@ mod tests {
         assert_ne!(mainnet_signature, vault_signature);
 
         Ok(())
+    }
+
+    #[test]
+    fn round_to_significant_preserves_integer_prices_above_100k() {
+        assert_eq!(round_to_significant_and_decimal(100_001.0, 5, 6), 100_001.0);
+        assert_eq!(round_to_significant_and_decimal(123_456.0, 5, 6), 123_456.0);
+        assert_eq!(round_to_significant_and_decimal(12_345.6, 5, 6), 12_346.0);
     }
 }
